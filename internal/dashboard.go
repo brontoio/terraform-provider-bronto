@@ -5,14 +5,23 @@ import (
 	"strings"
 )
 
-// DashboardLayout mirrors the metric_ids grouping documented on
-// Dashboard.layout / CreateDashboardRequest.layout. Note: the API's own
-// spec is inconsistent here - the PATCH /dashboards/{id} example shows a
-// different, widget-position shape (widget_layouts) under the same "layout"
-// key that Dashboard.layout does not declare. Only the documented
-// metric_ids form is supported.
+// DashboardLayout is the "layout" object on a dashboard: the position and
+// size of each widget on the grid. GET /dashboards/{id} returns it, and
+// PATCH /dashboards/{id} replaces it as a whole. The older metric_ids form
+// of the layout was replaced by widget_layouts in 2024; PATCH now rejects a
+// layout without widget_layouts and GET never returns metric_ids.
 type DashboardLayout struct {
-	MetricIds []string `json:"metric_ids"`
+	WidgetLayouts []WidgetLayout `json:"widget_layouts"`
+}
+
+// WidgetLayout positions one widget on the dashboard grid. The API stores
+// the coordinates as 32-bit floats.
+type WidgetLayout struct {
+	Id string  `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	W  float64 `json:"w"`
+	H  float64 `json:"h"`
 }
 
 // Dashboard is the wire representation of the Bronto Dashboards API's
@@ -26,10 +35,11 @@ type Dashboard struct {
 	Tags        map[string]string `json:"tags"`
 }
 
-// CreateDashboardRequest is the body of POST /dashboards.
+// CreateDashboardRequest is the body of POST /dashboards. The create
+// endpoint ignores widget_layouts, so a layout is set with a follow-up
+// PatchDashboardLayoutRequest instead.
 type CreateDashboardRequest struct {
-	Name   string           `json:"name"`
-	Layout *DashboardLayout `json:"layout,omitempty"`
+	Name string `json:"name"`
 }
 
 // PatchDashboardNameRequest is one of the two mutually exclusive bodies
@@ -40,7 +50,8 @@ type PatchDashboardNameRequest struct {
 
 // PatchDashboardLayoutRequest is the other body accepted by
 // PATCH /dashboards/{id}; it cannot be combined with a name change in the
-// same request.
+// same request. WidgetLayouts must be non-nil (an empty slice clears the
+// layout): the API rejects a layout whose widget_layouts is missing or null.
 type PatchDashboardLayoutRequest struct {
 	Layout DashboardLayout `json:"layout"`
 }
