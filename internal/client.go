@@ -94,6 +94,17 @@ func (c *Client) PostRequest(ctx context.Context, httpReqBody []byte, path strin
 	return c.doRequest(httpReq, http.StatusOK)
 }
 
+// PatchNoContentRequest performs an HTTP PATCH against an endpoint that
+// responds 204 No Content instead of echoing the updated resource (as
+// opposed to UpdateRequest, which expects a 200 with a body), e.g.
+// PATCH /dashboards/{id}.
+func (c *Client) PatchNoContentRequest(ctx context.Context, httpReqBody []byte, path string) error {
+	endpoint := c.BaseURL + path
+	httpReq := c.createHttpRequest(ctx, httpReqBody, http.MethodPatch, endpoint)
+	_, err := c.doRequest(httpReq, http.StatusNoContent)
+	return err
+}
+
 // PutRequest performs a full-replace update via HTTP PUT, for endpoints
 // that respond 204 No Content instead of echoing the updated resource (as
 // opposed to UpdateRequest, which PATCHes and expects a 200 with a body).

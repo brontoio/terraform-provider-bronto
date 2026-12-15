@@ -192,7 +192,9 @@ func (r *dashboardResource) Update(ctx context.Context, req resource.UpdateReque
 	dashboardId := state.Id.ValueString()
 
 	// PATCH only accepts one of {name} or {layout} per call, so issue up
-	// to two separate requests rather than trying to merge them.
+	// to two separate requests rather than trying to merge them. Both
+	// respond 204 No Content, so they use PatchNoContentRequest, not
+	// UpdateRequest.
 	if !plan.Name.Equal(state.Name) {
 		body, err := json.Marshal(bronto.PatchDashboardNameRequest{Name: plan.Name.ValueString()})
 		if err != nil {
@@ -202,7 +204,7 @@ func (r *dashboardResource) Update(ctx context.Context, req resource.UpdateReque
 			)
 			return
 		}
-		if _, err := r.client.UpdateRequest(ctx, body, "/dashboards/"+dashboardId); err != nil {
+		if err := r.client.PatchNoContentRequest(ctx, body, "/dashboards/"+dashboardId); err != nil {
 			resp.Diagnostics.AddError(
 				"Unable to Update Resource",
 				"An unexpected error occurred while updating the dashboard name. Error: "+err.Error(),
@@ -228,7 +230,7 @@ func (r *dashboardResource) Update(ctx context.Context, req resource.UpdateReque
 			)
 			return
 		}
-		if _, err := r.client.UpdateRequest(ctx, body, "/dashboards/"+dashboardId); err != nil {
+		if err := r.client.PatchNoContentRequest(ctx, body, "/dashboards/"+dashboardId); err != nil {
 			resp.Diagnostics.AddError(
 				"Unable to Update Resource",
 				"An unexpected error occurred while updating the dashboard layout. Error: "+err.Error(),

@@ -117,6 +117,38 @@ func TestPostRequestExpects200(t *testing.T) {
 	}
 }
 
+func TestPatchNoContentRequestExpectsNoContent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			t.Errorf("method = %s, want PATCH", r.Method)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := testClient(t, srv)
+	if err := c.PatchNoContentRequest(context.Background(), []byte(`{}`), "/dashboards/123"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestPatchNoContentRequestUnexpectedStatusReturnsAPIError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"widget_layouts must be provided in layout"}`))
+	}))
+	defer srv.Close()
+
+	c := testClient(t, srv)
+	err := c.PatchNoContentRequest(context.Background(), []byte(`{}`), "/dashboards/123")
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !strings.Contains(err.Error(), "widget_layouts must be provided") {
+		t.Errorf("error %q does not surface the response body", err.Error())
+	}
+}
+
 func TestPutRequestExpectsNoContent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
