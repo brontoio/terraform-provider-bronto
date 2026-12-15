@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = &metricDefinitionResource{}
-	_ resource.ResourceWithConfigure   = &metricDefinitionResource{}
-	_ resource.ResourceWithImportState = &metricDefinitionResource{}
+	_ resource.Resource                   = &metricDefinitionResource{}
+	_ resource.ResourceWithConfigure      = &metricDefinitionResource{}
+	_ resource.ResourceWithImportState    = &metricDefinitionResource{}
+	_ resource.ResourceWithValidateConfig = &metricDefinitionResource{}
 )
 
 func NewMetricDefinitionResource() resource.Resource {
@@ -33,6 +34,63 @@ func (r *metricDefinitionResource) Metadata(ctx context.Context, req resource.Me
 
 func (r *metricDefinitionResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = MetricDefinitionResourceSchema(ctx)
+}
+
+// ValidateConfig checks that each query sets exactly one of from and
+// from_expr, as the API spec's oneOf requires. Without it, a query with
+// both or neither passes plan and is only rejected by the API at apply.
+func (r *metricDefinitionResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var queries types.List
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("queries"), &queries)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	resp.Diagnostics.Append(validateQuerySources(queries)...)
+}
+
+// validateQuerySources treats an empty from list and an empty from_expr as
+// not set, because both are omitted from the request (omitempty) and the
+// API can't tell them apart from absent. Queries whose from or from_expr
+// isn't known yet are skipped.
+func validateQuerySources(queries types.List) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	if queries.IsNull() || queries.IsUnknown() {
+		return diags
+	}
+
+	for i, v := range queries.Elements() {
+		obj, ok := v.(types.Object)
+		if !ok || obj.IsNull() || obj.IsUnknown() {
+			continue
+		}
+		from, okFrom := obj.Attributes()["from"].(types.List)
+		fromExpr, okExpr := obj.Attributes()["from_expr"].(types.String)
+		if !okFrom || !okExpr || from.IsUnknown() || fromExpr.IsUnknown() {
+			continue
+		}
+
+		hasFrom := !from.IsNull() && len(from.Elements()) > 0
+		hasFromExpr := !fromExpr.IsNull() && fromExpr.ValueString() != ""
+
+		switch {
+		case hasFrom && hasFromExpr:
+			diags.AddAttributeError(
+				path.Root("queries").AtListIndex(i),
+				"Conflicting Query Sources",
+				fmt.Sprintf("Query %d sets both from and from_expr. Set exactly one of them.", i),
+			)
+		case !hasFrom && !hasFromExpr:
+			diags.AddAttributeError(
+				path.Root("queries").AtListIndex(i),
+				"Missing Query Source",
+				fmt.Sprintf("Query %d sets neither from nor from_expr (an empty from list counts as not set). Set exactly one of them.", i),
+			)
+		}
+	}
+
+	return diags
 }
 
 func (r *metricDefinitionResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
