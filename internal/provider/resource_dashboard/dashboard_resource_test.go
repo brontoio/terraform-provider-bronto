@@ -4,7 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	bronto "terraform-provider-bronto/internal"
 )
 
@@ -79,4 +84,62 @@ func TestExtractStringSetNull(t *testing.T) {
 	if values != nil {
 		t.Errorf("expected nil for a null set, got %v", values)
 	}
+}
+
+// PATCH /dashboards/{id} responds 204, which a rename must treat as
+// success and then save the new name.
+func TestUpdateRenameAcceptsNoContent(t *testing.T) {
+	api := newFakeDashboardAPI(t, "dash-1")
+	api.name = "old"
+	_, client := api.start()
+	r := &dashboardResource{client: client}
+
+	state := DashboardModel{
+		Id:              types.StringValue("dash-1"),
+		Name:            types.StringValue("old"),
+		Description:     types.StringNull(),
+		WidgetIds:       types.SetValueMust(types.StringType, []attr.Value{}),
+		LayoutMetricIds: types.SetValueMust(types.StringType, []attr.Value{}),
+		Tags:            types.MapNull(types.StringType),
+		TagsAll:         types.MapValueMust(types.StringType, map[string]attr.Value{}),
+	}
+	plan := state
+	plan.Name = types.StringValue("new")
+
+	got := runUpdate(t, r, state, plan)
+
+	if got.Name.ValueString() != "new" {
+		t.Errorf("Name = %q, want %q", got.Name.ValueString(), "new")
+	}
+	if api.name != "new" {
+		t.Errorf("API name = %q, want %q", api.name, "new")
+	}
+}
+
+func emptyState(ctx context.Context, s schema.Schema) tfsdk.State {
+	return tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
+}
+
+func runUpdate(t *testing.T, r *dashboardResource, state, plan DashboardModel) DashboardModel {
+	t.Helper()
+	ctx := context.Background()
+	s := DashboardResourceSchema(ctx)
+
+	req := resource.UpdateRequest{Plan: tfsdk.Plan{Schema: s}, State: tfsdk.State{Schema: s}}
+	if diags := req.Plan.Set(ctx, &plan); diags.HasError() {
+		t.Fatalf("setting plan: %v", diags)
+	}
+	if diags := req.State.Set(ctx, &state); diags.HasError() {
+		t.Fatalf("setting state: %v", diags)
+	}
+	resp := resource.UpdateResponse{State: emptyState(ctx, s)}
+
+	r.Update(ctx, req, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("Update: %v", resp.Diagnostics)
+	}
+
+	var got DashboardModel
+	resp.State.Get(ctx, &got)
+	return got
 }
