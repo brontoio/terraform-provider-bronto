@@ -116,9 +116,6 @@ func MetricDefinitionResourceSchema(ctx context.Context) schema.Schema {
 							Computed:            true,
 							Description:         "An expression identifying the logs or metric to query. Exactly one of from or from_expr must be specified.",
 							MarkdownDescription: "An expression identifying the logs or metric to query. Exactly one of `from` or `from_expr` must be specified.",
-							Validators: []validator.String{
-								stringvalidator.LengthAtMost(255),
-							},
 							PlanModifiers: []planmodifier.String{
 								stringplanmodifier.UseStateForUnknown(),
 							},

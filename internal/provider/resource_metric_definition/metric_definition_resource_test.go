@@ -3,10 +3,14 @@ package resource_metric_definition
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	bronto "terraform-provider-bronto/internal"
 )
 
@@ -226,4 +230,100 @@ func TestExtractStringListNull(t *testing.T) {
 	if values != nil {
 		t.Errorf("expected nil for a null list, got %v", values)
 	}
+}
+
+// The API spec no longer limits from_expr's length, so
+// the provider must not reject longer expressions.
+func TestFromExprHasNoLengthLimit(t *testing.T) {
+	s := MetricDefinitionResourceSchema(context.Background())
+	queries := s.Attributes["queries"].(schema.ListNestedAttribute)
+	fromExpr := queries.NestedObject.Attributes["from_expr"].(schema.StringAttribute)
+	if len(fromExpr.Validators) != 0 {
+		t.Errorf("from_expr should have no validators, got %v", fromExpr.Validators)
+	}
+}
+
+func TestValidateQuerySources(t *testing.T) {
+	ids := types.ListValueMust(types.StringType, []attr.Value{types.StringValue("log-1")})
+	empty := types.ListValueMust(types.StringType, []attr.Value{})
+	nullList := types.ListNull(types.StringType)
+	expr := types.StringValue("log_type = 'nginx'")
+	nullExpr := types.StringNull()
+
+	tests := []struct {
+		name      string
+		from      types.List
+		fromExpr  types.String
+		wantError string
+	}{
+		{"from only", ids, nullExpr, ""},
+		{"from_expr only", nullList, expr, ""},
+		{"from_expr with empty from", empty, expr, ""},
+		{"both", ids, expr, "sets both from and from_expr"},
+		{"neither", nullList, nullExpr, "sets neither"},
+		{"empty from and no from_expr", empty, nullExpr, "sets neither"},
+		{"empty from_expr and no from", nullList, types.StringValue(""), "sets neither"},
+		{"from unknown", types.ListUnknown(types.StringType), expr, ""},
+		{"from_expr unknown", ids, types.StringUnknown(), ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			queries := queriesConfig(t, queryConfig(t, ids, nullExpr), queryConfig(t, tt.from, tt.fromExpr))
+			diags := validateQuerySources(queries)
+			if tt.wantError == "" {
+				if diags.HasError() {
+					t.Errorf("unexpected error: %v", diags)
+				}
+				return
+			}
+			if !diags.HasError() || !strings.Contains(diags.Errors()[0].Detail(), tt.wantError) {
+				t.Fatalf("want error containing %q, got %v", tt.wantError, diags)
+			}
+			// The error points at the offending query, not the first one.
+			if !strings.Contains(diags.Errors()[0].Detail(), "Query 1") {
+				t.Errorf("error should name query 1, got %q", diags.Errors()[0].Detail())
+			}
+		})
+	}
+}
+
+func TestValidateQuerySourcesSkipsUnknownQueries(t *testing.T) {
+	listType := queriesListType(t)
+	if diags := validateQuerySources(types.ListUnknown(listType.ElemType)); diags.HasError() {
+		t.Errorf("unexpected error for unknown queries: %v", diags)
+	}
+}
+
+func queriesListType(t *testing.T) types.ListType {
+	t.Helper()
+	s := MetricDefinitionResourceSchema(context.Background())
+	listType, ok := s.Attributes["queries"].GetType().(types.ListType)
+	if !ok {
+		t.Fatalf("queries type = %T, want types.ListType", s.Attributes["queries"].GetType())
+	}
+	return listType
+}
+
+// queryConfig builds one queries element as it would appear in config:
+// everything null except from and from_expr.
+func queryConfig(t *testing.T, from types.List, fromExpr types.String) attr.Value {
+	t.Helper()
+	objType := queriesListType(t).ElemType.(types.ObjectType)
+	values := map[string]attr.Value{}
+	for name, typ := range objType.AttrTypes {
+		v, err := typ.ValueFromTerraform(context.Background(), tftypes.NewValue(typ.TerraformType(context.Background()), nil))
+		if err != nil {
+			t.Fatalf("null value for %s: %v", name, err)
+		}
+		values[name] = v
+	}
+	values["from"] = from
+	values["from_expr"] = fromExpr
+	return types.ObjectValueMust(objType.AttrTypes, values)
+}
+
+func queriesConfig(t *testing.T, queries ...attr.Value) types.List {
+	t.Helper()
+	return types.ListValueMust(queriesListType(t).ElemType, queries)
 }
