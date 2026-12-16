@@ -24,12 +24,13 @@ type fakeDashboardAPI struct {
 	id        string
 	name      string
 	widgetIds []string
+	layout    []bronto.WidgetLayout
 	requests  []string // "METHOD /path", in order
 	bodies    []string // request bodies, parallel to requests
 }
 
 func newFakeDashboardAPI(t *testing.T, id string) *fakeDashboardAPI {
-	return &fakeDashboardAPI{t: t, id: id}
+	return &fakeDashboardAPI{t: t, id: id, layout: []bronto.WidgetLayout{}}
 }
 
 func (f *fakeDashboardAPI) start() (*httptest.Server, *bronto.Client) {
@@ -69,13 +70,14 @@ func (f *fakeDashboardAPI) handle(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(n, &f.name)
 		} else if l, ok := body["layout"]; ok {
 			var layout struct {
-				WidgetLayouts *json.RawMessage `json:"widget_layouts"`
+				WidgetLayouts *[]bronto.WidgetLayout `json:"widget_layouts"`
 			}
 			_ = json.Unmarshal(l, &layout)
-			if layout.WidgetLayouts == nil || string(*layout.WidgetLayouts) == "null" {
+			if layout.WidgetLayouts == nil {
 				http.Error(w, `{"error":"widget_layouts must be provided in layout"}`, http.StatusBadRequest)
 				return
 			}
+			f.layout = *layout.WidgetLayouts
 		}
 		w.WriteHeader(http.StatusNoContent)
 
@@ -112,7 +114,31 @@ func (f *fakeDashboardAPI) writeDashboard(w http.ResponseWriter) {
 		"id":      f.id,
 		"name":    f.name,
 		"widgets": widgets,
-		"layout":  map[string]any{"widget_layouts": []any{}},
+		"layout":  map[string]any{"widget_layouts": f.layout},
 		"tags":    map[string]string{},
 	})
+}
+
+// patchedLayouts returns the bodies of every layout PATCH, in order.
+func (f *fakeDashboardAPI) patchedLayouts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for i, req := range f.requests {
+		if strings.HasPrefix(req, http.MethodPatch) && strings.Contains(f.bodies[i], `"layout"`) {
+			out = append(out, f.bodies[i])
+		}
+	}
+	return out
+}
+
+func (f *fakeDashboardAPI) requestIndex(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, req := range f.requests {
+		if strings.HasPrefix(req, prefix) {
+			return i
+		}
+	}
+	return -1
 }

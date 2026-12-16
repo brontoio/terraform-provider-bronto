@@ -28,8 +28,11 @@ resource "bronto_dashboard" "application_performance" {
   name       = "Application Performance Dashboard"
   widget_ids = [bronto_widget.errors_by_service.id]
 
-  # Optional: metrics (LBMs) associated with the dashboard as a whole.
-  layout_metric_ids = ["41521f35-1b06-41f0-9cdc-9a938b5739d1"]
+  # Optional: where each widget sits on the dashboard grid. Leave this out to
+  # keep whatever layout the dashboard has (e.g. one arranged in the UI).
+  widget_layouts = [
+    { widget_id = bronto_widget.errors_by_service.id, x = 0, y = 0, w = 6, h = 4 },
+  ]
 
   # Optional: each key change costs a separate API call (there's no bulk tag
   # endpoint), so this is best set once rather than churned frequently.
@@ -49,15 +52,26 @@ resource "bronto_dashboard" "application_performance" {
 
 ### Optional
 
-- `layout_metric_ids` (Set of String) The IDs of the metrics (LBMs) associated with the dashboard's layout
 - `tags` (Map of String) A map of key value pairs associated with the dashboard, not including any inherited from the provider's `default_tags` - see `tags_all` for the full set. Applied via individual tag API calls, not the dashboard's own create/update endpoints, so each changed key costs a separate request.
 - `widget_ids` (Set of String) The IDs of the widgets attached to this dashboard
+- `widget_layouts` (Set of Object) The position and size of each widget on the dashboard grid, as objects with `widget_id`, `x`, `y`, `w` and `h` (`x` and `y` are the top-left corner, `w` and `h` the width and height, all in grid units and at least 0). If not set, the layout is left as it is (for example, as arranged in the Bronto UI) and only read back. If set, it replaces the whole stored layout, so include an entry for every widget you want positioned. Each `widget_id` must also be in `widget_ids`. (see [below for nested schema](#nestedatt--widget_layouts))
 
 ### Read-Only
 
 - `description` (String) The description of the dashboard. The API does not currently support setting this on create or update.
 - `id` (String) The unique identifier for the dashboard
 - `tags_all` (Map of String) The full set of tags on the dashboard, including both `tags` and any merged in from the provider's `default_tags`.
+
+<a id="nestedatt--widget_layouts"></a>
+### Nested Schema for `widget_layouts`
+
+Optional:
+
+- `h` (Number)
+- `w` (Number)
+- `widget_id` (String)
+- `x` (Number)
+- `y` (Number)
 
 ## Import
 
